@@ -5,14 +5,14 @@ LABEL org.opencontainers.image.source="https://github.com/neilmunday/slurm-mail"
       org.opencontainers.image.title="opensuse15-slurm" \
       maintainer="Neil Munday"
 
-ARG SLURM_VER=25.11.2
-ARG MARIADB_VER=11.4
+ARG SLURM_VER=26.05.1
+ARG MARIADB_VER=12.3
 
 RUN zypper update -y && \
     rpm --import https://yum.mariadb.org/RPM-GPG-KEY-MariaDB && \
-    zypper addrepo --gpgcheck --refresh https://yum.mariadb.org/${MARIADB_VER}/sles/15/x86_64 mariadb && \
+    zypper addrepo --gpgcheck --refresh https://yum.mariadb.org/${MARIADB_VER}/opensuse/15.6/x86_64 mariadb && \
     zypper --gpg-auto-import-keys refresh && \
-    zypper install -y \
+    zypper install --force-resolution -y \
       autoconf \
       automake \
       gcc \
@@ -20,6 +20,7 @@ RUN zypper update -y && \
       MariaDB-client \
       MariaDB-server \
       mailx \
+      munge \
       munge-devel \
       pam-devel \
       perl \
