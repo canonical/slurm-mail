@@ -37,7 +37,7 @@ jobs:
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - id: set-matrix
         name: set-matrix
         run: |
@@ -50,7 +50,7 @@ jobs:
       matrix:
         python-version: ${{fromJson(needs.generate_python_matrix.outputs.matrix)}}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
@@ -83,7 +83,7 @@ jobs:
     needs: unit_tests
     if: ${{ github.event_name != 'workflow_dispatch' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - uses: actions/download-artifact@v4
         id: download
@@ -111,7 +111,7 @@ jobs:
       contents: read
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Create tar
         id: create_tar
         run: |
@@ -143,45 +143,13 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
-  build_rhel7:
-    needs: unit_tests
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Create RHEL 7 RPM
-        run: build-tools/RedHat_7/build.sh
-      - name: Get package name
-        id: pkg_path
-        run: |
-          echo "RHEL7_RPM=$(
-            ls -1 build-tools/RedHat_7/slurm-mail*.rpm
-          )" >> $GITHUB_ENV
-      - name: Create md5sum for RHEL 7 RPM
-        run: md5sum ${{ env.RHEL7_RPM }} > ${{ env.RHEL7_RPM }}.md5sum
-      - name: Store RHEL 7 RPM
-        uses: actions/upload-artifact@v4
-        with:
-          name: rhel7_pkg
-          path: ${{ env.RHEL7_RPM }}
-          if-no-files-found: error
-          retention-days: 5
-      - name: Store RHEL 7 RPM md5sum
-        uses: actions/upload-artifact@v4
-        with:
-          name: rhel7_pkg_md5sum
-          path: ${{ env.RHEL7_RPM }}.md5sum
-          if-no-files-found: error
-          retention-days: 5
-
   build_amzn2:
     needs: unit_tests
     permissions:
       contents: read
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Create Amazon Linux 2 RPM
         run: build-tools/AmazonLinux_2/build.sh
       - name: Get package name
@@ -213,7 +181,7 @@ jobs:
       contents: read
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Create Amazon Linux 2023 RPM
         run: build-tools/AmazonLinux_2023/build.sh
       - name: Get package name
@@ -245,7 +213,7 @@ jobs:
       contents: read
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Create RHEL 8 RPM
         run: build-tools/RedHat_8/build.sh
       - name: Get package name
@@ -277,7 +245,7 @@ jobs:
       contents: read
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Create RHEL 9 RPM
         run: build-tools/RedHat_9/build.sh
       - name: Get package name
@@ -309,7 +277,7 @@ jobs:
       contents: read
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Create RHEL 10 RPM
         run: build-tools/RedHat_10/build.sh
       - name: Get package name
@@ -341,7 +309,7 @@ jobs:
       contents: read
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Create SUSE 15 RPM
         run: build-tools/OpenSUSE_15/build.sh
       - name: Get package name
@@ -373,7 +341,7 @@ jobs:
       contents: read
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Create Ubuntu 20
         run: build-tools/Ubuntu_20.04/build.sh
       - name: Get package name
@@ -405,7 +373,7 @@ jobs:
       contents: read
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Create Ubuntu 22
         run: build-tools/Ubuntu_22.04/build.sh
       - name: Get package name
@@ -437,7 +405,7 @@ jobs:
       contents: read
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Create Ubuntu 24
         run: build-tools/Ubuntu_24.04/build.sh
       - name: Get package name
@@ -468,7 +436,7 @@ jobs:
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - id: set-matrix
         name: set-matrix
         run: |
@@ -491,7 +459,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
         with:
           name: 'amzn2_pkg'
@@ -516,7 +484,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
         with:
           name: 'amzn2023_pkg'
@@ -524,31 +492,6 @@ jobs:
       - name: Run integration tests
         run: |
           tests/integration/run.sh -s "${{ matrix.slurm-version }}" -o amzn2023 -p
-
-  integration_tests_rhel7:
-    needs: [build_rhel7, generate_slurm_matrix]
-    permissions:
-      contents: read
-      packages: read
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        slurm-version: ${{fromJson(needs.generate_slurm_matrix.outputs.matrix)}}
-    steps:
-      - name: Log in to the container registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: 'rhel7_pkg'
-          path: tests/integration/
-      - name: Run integration tests
-        run: |
-          tests/integration/run.sh -s "${{ matrix.slurm-version }}" -o el7 -p
 
   integration_tests_rhel8:
     needs: [build_rhel8, generate_slurm_matrix]
@@ -566,7 +509,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
         with:
           name: 'rhel8_pkg'
@@ -591,7 +534,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
         with:
           name: 'rhel9_pkg'
@@ -616,7 +559,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
         with:
           name: 'rhel10_pkg'
@@ -641,7 +584,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
         with:
           name: 'suse15_pkg'
@@ -666,7 +609,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
         with:
           name: 'ubuntu20_pkg'
@@ -691,7 +634,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
         with:
           name: 'ubuntu22_pkg'
@@ -716,7 +659,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
         with:
           name: 'ubuntu24_pkg'
@@ -731,7 +674,6 @@ jobs:
       build_tar,
       integration_tests_amzn2,
       integration_tests_amzn2023,
-      integration_tests_rhel7,
       integration_tests_rhel8,
       integration_tests_rhel9,
       integration_tests_rhel10,
@@ -744,7 +686,7 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: create download directory
         run: |
           mkdir downloads
@@ -756,11 +698,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: 'amzn2023_pkg*'
-          path: downloads
-          merge-multiple: true
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: 'rhel7_pkg*'
           path: downloads
           merge-multiple: true
       - uses: actions/download-artifact@v4

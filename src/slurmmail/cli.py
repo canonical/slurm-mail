@@ -55,7 +55,7 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from string import Template
 from time import sleep
-from typing import Dict, Optional
+from typing import Dict, List, Optional, Set
 
 from slurmmail import conf_dir, conf_file, html_tpl_dir, text_tpl_dir
 from slurmmail.common import (
@@ -93,6 +93,7 @@ class ProcessSpoolFileOptions:
         self.email_subject: str
         self.email_headers: Dict[str, str] = {}
         self.mail_regex: str = r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b"
+        self.mail_domain: Optional[str] = None
         self.validate_email: Optional[bool] = None
         self.sacct_exe: pathlib.Path
         self.scontrol_exe: pathlib.Path
@@ -104,6 +105,7 @@ class ProcessSpoolFileOptions:
         self.text_templates: Dict[str, pathlib.Path]
         self.retry_delay: int = 0
         self.retry_on_failure: bool = True
+        self.ignore_tres_keys: Set[str] = set()
 
 
 def get_scontrol_values(input_str: str) -> Dict[str, str]:
@@ -158,6 +160,46 @@ def get_tres_tables(job: Job, tres_html_tpl: pathlib.Path, tres_text_tpl: pathli
     )
 
     return TemplateResult(tres_table_html, tres_table_text)
+
+
+def resolve_user_email(user_email: str, options: ProcessSpoolFileOptions) -> Optional[str]:
+    """
+    Resolves a user's email address.
+
+    If validation is enabled then it also validates. If the user only gave their username and '@' is missing
+    it appends the mailDomain option if passed and tries to validate again.
+
+    :param user_email:  the email address or username from the spool file
+    :type user_email:   str
+    :param options:     processing options
+    :type options:      ProcessSpoolFileOptions
+    :return:            resolved email address or None if invalid
+    :rtype:             Optional[str]
+    """
+    recipients = [item.strip() for item in user_email.split(",") if item.strip()]
+    resolved = []
+
+    for recipient in recipients:
+        if not options.validate_email:
+            if "@" not in recipient and options.mail_domain:
+                resolved.append(f"{recipient}@{options.mail_domain}")
+            else:
+                resolved.append(recipient)
+            continue
+
+        if re.fullmatch(options.mail_regex, recipient):
+            resolved.append(recipient)
+            continue
+
+        if "@" not in recipient and options.mail_domain:
+            candidate = f"{recipient}@{options.mail_domain}"
+            if re.fullmatch(options.mail_regex, candidate):
+                resolved.append(candidate)
+                continue
+
+        return None
+
+    return ",".join(resolved)
 
 
 def run_scontrol(job_id: str, scontrol_exe: pathlib.Path) -> Optional[Dict[str, str]]:
@@ -217,13 +259,15 @@ def __process_spool_file(
 
     logger.debug("spool file content: %s", data)
 
-    if options.validate_email and not re.fullmatch(options.mail_regex, user_email):
-        # not a valid email address
+    resolved_email = resolve_user_email(user_email, options)
+    if resolved_email is None:
         logger.error("Email address not valid: %s", user_email)
         delete_spool_file(json_file)
         return
 
-    jobs = []  # store job object for each job in this array
+    user_email = resolved_email
+
+    jobs: List[Job] = []  # store job object for each job in this array
 
     if state not in [
         "Began",
@@ -327,7 +371,26 @@ def __process_spool_file(
                 if array_summary and "{0}".format(first_job_id) not in sacct_dict["JobId"]:
                     logger.debug("skipping %s for job array summary", sacct_dict["JobId"])
                     continue
-
+                if array_summary and jobs:
+                    logger.info(
+                        "Array summary for %s already has representative task %s;"
+                        "stopping detailed processing",
+                        first_job_id,
+                        jobs[0].id,
+                        )
+                    break
+                if (
+                    not array_summary
+                    and options.array_max_notifications > 0
+                    and len(jobs) >= options.array_max_notifications
+                ):
+                    logger.info(
+                        "Reached array notification processing limit of %d "
+                        "for job %s; stopping detailed task processing",
+                        options.array_max_notifications,
+                        first_job_id,
+                    )
+                    break
                 job = Job(options.datetime_format, job_id, job_raw_id)
 
                 job.cluster = sacct_dict["Cluster"]
@@ -391,7 +454,9 @@ def __process_spool_file(
 
                 if len(sacct_dict["AllocTRES"]) > 0:
                     for item in sacct_dict["AllocTRES"].split(","):
-                        key, value = item.split("=")
+                        key, value = item.split("=", 1)
+                        if key.lower() in options.ignore_tres_keys:
+                            continue
                         job.add_tres(key, value)
 
                 # Get jon info from scrontrol (if it exists)
@@ -499,10 +564,21 @@ def __process_spool_file(
         # Will only be one job regardless of if it is an array in the
         # "began" state. For jobs that have ended there can be mulitple
         # jobs objects if it is an array.
+        display_job_id = (
+            str(first_job_id)
+            if array_summary
+            else job.id
+        )
+
+        display_array_job_id = (
+            str(first_job_id)
+            if array_summary
+            else job.array_id
+        )
         logger.debug("Creating template for job %s", job.raw_id)
         tpl = Template(get_file_contents(options.html_templates["job_table"]))
         job_table_html = tpl.substitute(
-            JOB_ID=job.id,
+            JOB_ID=display_job_id,
             JOB_NAME=job.name,
             PARTITION=job.partition,
             START=job.start,
@@ -530,7 +606,7 @@ def __process_spool_file(
 
         tpl = Template(get_file_contents(options.text_templates["job_table"]))
         job_table_text = tpl.substitute(
-            JOB_ID=job.id,
+            JOB_ID=display_job_id,
             JOB_NAME=job.name,
             PARTITION=job.partition,
             START=job.start,
@@ -587,8 +663,8 @@ def __process_spool_file(
 
                 body_html = tpl_html.substitute(
                     CSS=options.css,
-                    JOB_ID=job.id,
-                    ARRAY_JOB_ID=job.array_id,
+                    JOB_ID=display_job_id,
+                    ARRAY_JOB_ID=display_array_job_id,
                     USER=job.user_real_name,
                     JOB_TABLE=job_table_html,
                     CLUSTER=job.cluster,
@@ -596,8 +672,8 @@ def __process_spool_file(
                 )
 
                 body_text = tpl_text.substitute(
-                    JOB_ID=job.id,
-                    ARRAY_JOB_ID=job.array_id,
+                    JOB_ID=display_job_id,
+                    ARRAY_JOB_ID=display_array_job_id,
                     USER=job.user_real_name,
                     JOB_TABLE=job_table_text,
                     CLUSTER=job.cluster,
@@ -607,7 +683,7 @@ def __process_spool_file(
                 tpl_html = Template(get_file_contents(options.html_templates["hetjob_started"]))
                 body_html = tpl_html.substitute(
                     CSS=options.css,
-                    JOB_ID=job.id,
+                    JOB_ID=display_job_id,
                     SIGNATURE=signature_html,
                     USER=job.user_real_name,
                     JOB_TABLE=job_table_html,
@@ -615,7 +691,7 @@ def __process_spool_file(
                 )
                 tpl_text = Template(get_file_contents(options.text_templates["hetjob_started"]))
                 body_text = tpl_text.substitute(
-                    JOB_ID=job.id,
+                    JOB_ID=display_job_id,
                     SIGNATURE=signature_text,
                     USER=job.user_real_name,
                     JOB_TABLE=job_table_text,
@@ -625,7 +701,7 @@ def __process_spool_file(
                 tpl_html = Template(get_file_contents(options.html_templates["started"]))
                 body_html = tpl_html.substitute(
                     CSS=options.css,
-                    JOB_ID=job.id,
+                    JOB_ID=display_job_id,
                     SIGNATURE=signature_html,
                     USER=job.user_real_name,
                     JOB_TABLE=job_table_html,
@@ -633,7 +709,7 @@ def __process_spool_file(
                 )
                 tpl_text = Template(get_file_contents(options.text_templates["started"]))
                 body_text = tpl_text.substitute(
-                    JOB_ID=job.id,
+                    JOB_ID=display_job_id,
                     SIGNATURE=signature_text,
                     USER=job.user_real_name,
                     JOB_TABLE=job_table_text,
@@ -702,8 +778,8 @@ def __process_spool_file(
                         body_html = tpl_html.substitute(
                             CSS=options.css,
                             END_TXT=end_txt,
-                            JOB_ID=job.id,
-                            ARRAY_JOB_ID=job.array_id,
+                            JOB_ID=display_job_id,
+                            ARRAY_JOB_ID=display_array_job_id,
                             SIGNATURE=signature_html,
                             USER=job.user_real_name,
                             JOB_TABLE=job_table_html,
@@ -716,8 +792,8 @@ def __process_spool_file(
                         )
                         body_text = tpl_text.substitute(
                             END_TXT=end_txt,
-                            JOB_ID=job.id,
-                            ARRAY_JOB_ID=job.array_id,
+                            JOB_ID=display_job_id,
+                            ARRAY_JOB_ID=display_array_job_id,
                             SIGNATURE=signature_text,
                             USER=job.user_real_name,
                             JOB_TABLE=job_table_text,
@@ -732,8 +808,8 @@ def __process_spool_file(
                         body_html = tpl_html.substitute(
                             CSS=options.css,
                             END_TXT=end_txt,
-                            JOB_ID=job.id,
-                            ARRAY_JOB_ID=job.array_id,
+                            JOB_ID=display_job_id,
+                            ARRAY_JOB_ID=display_array_job_id,
                             SIGNATURE=signature_html,
                             USER=job.user_real_name,
                             JOB_TABLE=job_table_html,
@@ -746,8 +822,8 @@ def __process_spool_file(
                         )
                         body_text = tpl_text.substitute(
                             END_TXT=end_txt,
-                            JOB_ID=job.id,
-                            ARRAY_JOB_ID=job.array_id,
+                            JOB_ID=display_job_id,
+                            ARRAY_JOB_ID=display_array_job_id,
                             SIGNATURE=signature_text,
                             USER=job.user_real_name,
                             JOB_TABLE=job_table_text,
@@ -760,7 +836,7 @@ def __process_spool_file(
                     body_html = tpl_html.substitute(
                         CSS=options.css,
                         END_TXT=end_txt,
-                        JOB_ID=job.id,
+                        JOB_ID=display_job_id,
                         USER=job.user_real_name,
                         JOB_TABLE=job_table_html,
                         JOB_OUTPUT=job_output_html,
@@ -771,7 +847,7 @@ def __process_spool_file(
                     tpl_text = Template(get_file_contents(options.text_templates["hetjob_ended"]))
                     body_text = tpl_text.substitute(
                         END_TXT=end_txt,
-                        JOB_ID=job.id,
+                        JOB_ID=display_job_id,
                         USER=job.user_real_name,
                         JOB_TABLE=job_table_text,
                         TRES_TABLE=tres_template_result.text,
@@ -784,7 +860,7 @@ def __process_spool_file(
                     body_html = tpl_html.substitute(
                         CSS=options.css,
                         END_TXT=end_txt,
-                        JOB_ID=job.id,
+                        JOB_ID=display_job_id,
                         USER=job.user_real_name,
                         JOB_TABLE=job_table_html,
                         TRES_TABLE=tres_template_result.html,
@@ -795,7 +871,7 @@ def __process_spool_file(
                     tpl_text = Template(get_file_contents(options.text_templates["ended"]))
                     body_text = tpl_text.substitute(
                         END_TXT=end_txt,
-                        JOB_ID=job.id,
+                        JOB_ID=display_job_id,
                         USER=job.user_real_name,
                         JOB_TABLE=job_table_text,
                         TRES_TABLE=tres_template_result.text,
@@ -808,7 +884,7 @@ def __process_spool_file(
                 tpl_html = Template(get_file_contents(options.html_templates["never_ran"]))
                 body_html = tpl_html.substitute(
                     CSS=options.css,
-                    JOB_ID=job.id,
+                    JOB_ID=display_job_id,
                     USER=job.user_real_name,
                     JOB_TABLE=job_table_html,
                     CLUSTER=job.cluster,
@@ -816,7 +892,7 @@ def __process_spool_file(
                 )
                 tpl_text = Template(get_file_contents(options.text_templates["never_ran"]))
                 body_text = tpl_text.substitute(
-                    JOB_ID=job.id,
+                    JOB_ID=display_job_id,
                     USER=job.user_real_name,
                     JOB_TABLE=job_table_text,
                     CLUSTER=job.cluster,
@@ -837,7 +913,7 @@ def __process_spool_file(
             body_html = tpl_html.substitute(
                 CSS=options.css,
                 REACHED=reached,
-                JOB_ID=job.id,
+                JOB_ID=display_job_id,
                 REMAINING=remaining_str,
                 USER=job.user_real_name,
                 JOB_TABLE=job_table_html,
@@ -848,7 +924,7 @@ def __process_spool_file(
             tpl_text = Template(get_file_contents(options.text_templates["time"]))
             body_text = tpl_text.substitute(
                 REACHED=reached,
-                JOB_ID=job.id,
+                JOB_ID=display_job_id,
                 REMAINING=remaining_str,
                 USER=job.user_real_name,
                 JOB_TABLE=job_table_text,
@@ -863,7 +939,7 @@ def __process_spool_file(
             body_html = tpl_html.substitute(
                 CSS=options.css,
                 CLUSTER=job.cluster,
-                JOB_ID=job.id,
+                JOB_ID=display_job_id,
                 SIGNATURE=signature_html,
                 USER=job.user_real_name,
                 JOB_TABLE=job_table_html,
@@ -871,7 +947,7 @@ def __process_spool_file(
             tpl_text = Template(get_file_contents(options.text_templates["invalid_dependency"]))
             body_text = tpl_text.substitute(
                 CLUSTER=job.cluster,
-                JOB_ID=job.id,
+                JOB_ID=display_job_id,
                 SIGNATURE=signature_text,
                 USER=job.user_real_name,
                 JOB_TABLE=job_table_text,
@@ -881,7 +957,7 @@ def __process_spool_file(
             body_html = tpl_html.substitute(
                 CSS=options.css,
                 CLUSTER=job.cluster,
-                JOB_ID=job.id,
+                JOB_ID=display_job_id,
                 SIGNATURE=signature_html,
                 USER=job.user_real_name,
                 JOB_TABLE=job_table_html,
@@ -889,7 +965,7 @@ def __process_spool_file(
             tpl_text = Template(get_file_contents(options.text_templates["staged_out"]))
             body_text = tpl_text.substitute(
                 CLUSTER=job.cluster,
-                JOB_ID=job.id,
+                JOB_ID=display_job_id,
                 SIGNATURE=signature_text,
                 USER=job.user_real_name,
                 JOB_TABLE=job_table_text,
@@ -902,7 +978,7 @@ def __process_spool_file(
 
         msg = MIMEMultipart("alternative")
         msg["Subject"] = Template(options.email_subject).substitute(
-            CLUSTER=job.cluster, JOB_ID=job.id, JOB_NAME=job.name, STATE=subject_state
+            CLUSTER=job.cluster, JOB_ID=display_job_id, JOB_NAME=job.name, STATE=subject_state
         )
         msg["To"] = user_email
         msg["From"] = options.email_from_address
@@ -928,7 +1004,7 @@ def __process_spool_file(
             "Sending e-mail to: %s using %s for job %s (%s) via SMTP server %s:%s",
             job.user,
             user_email,
-            job.raw_id,
+            display_job_id,
             state,
             options.smtp_server,
             options.smtp_port,
@@ -1084,9 +1160,18 @@ def send_mail_main():
         options.tail_exe = pathlib.Path(config.get(section, "tailExe"))
         options.tail_lines = config.getint(section, "includeOutputLines")
         options.retry_on_failure = config.getboolean(section, "retryOnFailure")
-
+        if config.has_option(section, "ignoreTRESKeys"):
+            options.ignore_tres_keys = {
+                item.strip().lower()
+                for item in config.get(section, "ignoreTRESKeys").split(",")
+                if item.strip()
+            }
         if config.has_option(section, "emailRegEx"):
             options.mail_regex = config.get(section, "emailRegEx")
+        if config.has_option(section, "mailDomain"):
+            mail_domain = config.get(section, "mailDomain").strip()
+            if len(mail_domain) > 0:
+                options.mail_domain = mail_domain
 
         if config.has_option(section, "retryDelay"):
             retry_delay = config.getint(section, "retryDelay")

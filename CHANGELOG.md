@@ -1,6 +1,28 @@
 Change Log
 ==========
 
+Version 4.34
+------------
+
+Date: 2026-06-20
+
+* Improved Slurm array processing (pull #197). Thanks to @walee-1 for this performance enhancement.
+
+Version 4.33
+------------
+
+Date: 2026-04-39
+
+* Added `mailDomain` configuration option (pull #192). Thanks to @walee-1 for this new feature.
+* Added `ignoreTRES` configuration option (pull #193). Thanks to @walee-1 for this new feature.
+
+Version 4.32
+------------
+
+Date: 2026-04-22
+
+* Users's real name will now be set to their username if the their GECOS entry is empty (issue #190). Thanks to @walee-1 for the suggestion.
+
 Version 4.31
 ------------
 

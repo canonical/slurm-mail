@@ -28,6 +28,7 @@ Unit tests for Slurm-Mail.
 """
 
 import configparser
+import tempfile
 import logging
 import pathlib
 from os import access
@@ -204,10 +205,10 @@ def mock_slurmmail_cli_process_spool_file_options():
     options.html_templates["tres"] = HTML_TEMPLATES_DIR / "tres.tpl"
 
     options.text_templates = {}
-    options.text_templates["array_ended"] = HTML_TEMPLATES_DIR / "ended-array.tpl"
-    options.text_templates["array_started"] = HTML_TEMPLATES_DIR / "started-array.tpl"
+    options.text_templates["array_ended"] = TEXT_TEMPLATES_DIR / "ended-array.tpl"
+    options.text_templates["array_started"] = TEXT_TEMPLATES_DIR / "started-array.tpl"
     options.text_templates["array_summary_started"] = (
-        HTML_TEMPLATES_DIR / "started-array-summary.tpl"
+        TEXT_TEMPLATES_DIR / "started-array-summary.tpl"
     )
     options.text_templates["array_summary_ended"] = TEXT_TEMPLATES_DIR / "ended-array-summary.tpl"
     options.text_templates["ended"] = TEXT_TEMPLATES_DIR / "ended.tpl"
@@ -401,6 +402,25 @@ class TestCli:
         assert "JobId" in scontrol_dict
         assert scontrol_dict["JobId"] == "1"
 
+    def test_resolve_user_email(self):
+        proccess_spool_file_options = slurmmail.cli.ProcessSpoolFileOptions()
+        proccess_spool_file_options.validate_email = True
+
+        assert slurmmail.cli.resolve_user_email("foo@@example.com", proccess_spool_file_options) is None
+
+        proccess_spool_file_options.mail_domain = "example.com"
+
+        assert slurmmail.cli.resolve_user_email("foo,bar", proccess_spool_file_options) == "foo@example.com,bar@example.com"
+        assert slurmmail.cli.resolve_user_email("foo@example.com,bar@example.com", proccess_spool_file_options) == "foo@example.com,bar@example.com"
+
+        proccess_spool_file_options.validate_email = False
+        assert slurmmail.cli.resolve_user_email("foo,bar", proccess_spool_file_options) == "foo@example.com,bar@example.com"
+
+        proccess_spool_file_options.validate_email = True
+        proccess_spool_file_options.mail_domain = "@example.com"
+
+        assert slurmmail.cli.resolve_user_email("foo,bar", proccess_spool_file_options) is None
+
 
 class MockRawConfigParser(configparser.RawConfigParser):
     """
@@ -483,9 +503,12 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_delete_spool_file,
         mock_slurmmail_cli_process_spool_file_options,
     ):
-        with patch("pathlib.Path.open", new_callable=mock_open, read_data="bad_json"):
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("bad_json")
+            spool_file.flush()
+
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 None,
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -496,9 +519,12 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_delete_spool_file,
         mock_slurmmail_cli_process_spool_file_options,
     ):
-        with patch("pathlib.Path.open", new_callable=mock_open, read_data="{}"):
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("{}")
+            spool_file.flush()
+
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 None,
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -510,19 +536,17 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_delete_spool_file,
         mock_slurmmail_cli_process_spool_file_options,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 1,
                 "email": "root",
                 "state": "Foo",
                 "array_summary": false
-                }
-                """,
-        ):
+                }""")
+            spool_file.flush()
+
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 None,
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -539,20 +563,18 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_delete_spool_file,
         mock_slurmmail_cli_process_spool_file_options,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 1,
                 "email": "root",
                 "state": "Began",
                 "array_summary": false
-                }
-                """,
-        ):
+                }""")
+            spool_file.flush()
+
             mock_slurmmail_cli_process_spool_file_options.validate_email = True
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 None,
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -564,25 +586,65 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_process_spool_file_options,
         mock_slurmmail_cli_run_command,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 1,
                 "email": "root",
                 "state": "Began",
                 "array_summary": false
-                }
-                """,
-        ):
+                }""")
+            spool_file.flush()
+
             mock_slurmmail_cli_run_command.return_value = (1, "", "")
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 None,
                 mock_slurmmail_cli_process_spool_file_options,
             )
             mock_slurmmail_cli_delete_spool_file.assert_called_once()
+    def test_array_summary_stops_after_first_representative_task(
+        self,
+        mock_get_file_contents,
+        mock_slurmmail_cli_delete_spool_file,
+        mock_slurmmail_cli_process_spool_file_options,
+        mock_slurmmail_cli_run_command,
+        mock_slurmmail_cli_run_scontrol,
+        mock_smtp_sendmail,
+    ):
+        with tempfile.NamedTemporaryFile(mode="w") as spool_file:
+            spool_file.write("""{
+                "job_id": 1,
+                "email": "root",
+                "state": "Began",
+                "array_summary": true
+            }""")
+            spool_file.flush()
 
+            mock_slurmmail_cli_run_scontrol.return_value = None
+
+            sacct_output = (
+                "1_1|root|root|all|myaccount|1674333232|Unknown|RUNNING|500M||1|0|00:00:00|1|/|00:00:11|0:0|||test|node01|01:00:00|60|1|billing=1,cpu=1,node=1|test.jcf\n"
+                "1_2|root|root|all|myaccount|1674333232|Unknown|RUNNING|500M||1|0|00:00:00|1|/|00:00:11|0:0|||test|node01|01:00:00|60|2|billing=1,cpu=1,node=1|test.jcf\n"
+                "1_3|root|root|all|myaccount|1674333232|Unknown|RUNNING|500M||1|0|00:00:00|1|/|00:00:11|0:0|||test|node01|01:00:00|60|3|billing=1,cpu=1,node=1|test.jcf"
+            )
+
+            mock_slurmmail_cli_run_command.side_effect = [(0, sacct_output, "")]
+
+            slurmmail.cli.__dict__["__process_spool_file"](
+                pathlib.Path(spool_file.name),
+                smtplib.SMTP(),
+                mock_slurmmail_cli_process_spool_file_options,
+            )
+
+            assert mock_slurmmail_cli_run_command.call_count == 1
+            assert mock_slurmmail_cli_run_scontrol.call_count == 1
+            mock_slurmmail_cli_delete_spool_file.assert_called_once()
+            mock_smtp_sendmail.assert_called_once()
+
+            check_templates_used(
+                mock_get_file_contents,
+                ["started-array-summary.tpl", "job-table.tpl", "signature.tpl"],
+            )
     def test_job_began(
         self,
         mock_get_file_contents,
@@ -592,24 +654,22 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_run_scontrol,
         mock_smtp_sendmail,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 1,
                 "email": "root",
                 "state": "Began",
                 "array_summary": false
-                }
-                """,
-        ):
+                }""")
+            spool_file.flush()
+
             mock_slurmmail_cli_run_scontrol.return_value = None
 
             sacct_output = "1|root|root|all|myaccount|1674333232|Unknown|RUNNING|500M||1|0|00:00:00|1|/|00:00:11|0:0|||test|node01|01:00:00|60|1|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
             sacct_output += "1.batch||||myaccount|1674333232|Unknown|RUNNING|||1|0|00:00:00|1||00:00:11|0:0|||test|node01|||1.batch|cpu=1,mem=0,node=1|batch"  # noqa
             mock_slurmmail_cli_run_command.side_effect = [(0, sacct_output, "")]
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -632,17 +692,15 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_run_scontrol,
         mock_smtp_sendmail,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 1,
                 "email": "root",
                 "state": "Began",
                 "array_summary": false
-                }
-                """,
-        ):
+                }""")
+            spool_file.flush()
+
             email_headers = {
                 "Precedence": "bulk",
                 "X-Auto-Response-Suppress": "DR, OOF, AutoReply"
@@ -655,7 +713,7 @@ class TestProcessSpoolFile:
             mock_slurmmail_cli_run_command.side_effect = [(0, sacct_output, "")]
             mock_slurmmail_cli_process_spool_file_options.email_headers = email_headers
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -683,17 +741,15 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_run_scontrol,
         mock_smtp_sendmail,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 1,
                 "email": "root",
                 "state": "Began",
                 "array_summary": false
-                }
-                """,
-        ):
+                }""")
+            spool_file.flush()
+
             mock_slurmmail_cli_run_scontrol.return_value = None
 
             sacct_output = "1|root|root|all|myaccount|1674333232|Unknown|RUNNING|500M||1|0|00:00:00|1|/|00:00:11|0:0|||test|node01|01:00:00|60|1|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
@@ -701,7 +757,7 @@ class TestProcessSpoolFile:
             mock_slurmmail_cli_run_command.side_effect = [(0, sacct_output, "")]
             mock_smtp_sendmail.side_effect = smtplib.SMTPSenderRefused(503, b'Error', 'root')
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -728,17 +784,15 @@ class TestProcessSpoolFile:
         # set time delay
         mock_slurmmail_cli_process_spool_file_options.retry_delay = 1
 
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 1,
                 "email": "root",
                 "state": "Began",
                 "array_summary": false
-                }
-                """,
-        ):
+                }""")
+            spool_file.flush()
+
             mock_slurmmail_cli_run_scontrol.return_value = None
 
             sacct_output = "1|root|root|all|myaccount|1674333232|Unknown|RUNNING|500M||1|0|00:00:00|1|/|00:00:11|0:0|||test|node01|01:00:00|60|1|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
@@ -747,7 +801,7 @@ class TestProcessSpoolFile:
             # simulate failure of first e-mail attempt and then success
             mock_smtp_sendmail.side_effect = [smtplib.SMTPSenderRefused(503, b'Error', 'root'), None]
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -771,17 +825,15 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_run_scontrol,
         mock_smtp_sendmail,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 1,
                 "email": "root",
                 "state": "Began",
                 "array_summary": false
-                }
-                """,
-        ):
+                }""")
+            spool_file.flush()
+
             mock_slurmmail_cli_run_scontrol.return_value = None
 
             sacct_output = "1|root|root|all|myaccount|1674333232|Unknown|RUNNING|500M||1|0|00:00:00|1|/|00:00:11|0:0|||test|node01|01:00:00|60|1|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
@@ -790,7 +842,7 @@ class TestProcessSpoolFile:
             mock_slurmmail_cli_process_spool_file_options.retry_on_failure = False
             mock_smtp_sendmail.side_effect = smtplib.SMTPSenderRefused(503, b'Error', 'root')
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -812,17 +864,15 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_run_command,
         mock_smtp_sendmail,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 2,
                 "email": "root",
                 "state": "Ended",
                 "array_summary": false
-                }
-                """,
-        ):
+                }""")
+            spool_file.flush()
+
             sacct_output = "2|root|root|all|myaccount|1674340451|1674340571|COMPLETED|500M||1|1|00:00.010|1|/root|00:02:00|0:0|||test|node01|01:00:00|60|2|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
             sacct_output += "2.batch||||myaccount|1674340451|1674340571|COMPLETED||4880K|1|1|00:00.010|1||00:02:00|0:0|||test|node01|||2.batch|cpu=1,mem=0,node=1|batch"  # noqa
             scontrol_output = (
@@ -850,7 +900,7 @@ class TestProcessSpoolFile:
                 (0, scontrol_output, ""),
             ]
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -875,17 +925,15 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_run_command,
         mock_smtp_sendmail,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 2,
                 "email": "root",
                 "state": "Ended",
                 "array_summary": false
-                }
-                """,
-        ):
+                }""")
+            spool_file.flush()
+
             sacct_output = "2|root|root|all|myaccount|1674340451|1674340571|PENDING|500M||1|1|00:00:00|1|/root|0|0:0|||test|node01|0|60|2|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
             sacct_output += "2.batch||||myaccount|1674340451|1674340571|PENDING||4880K|1|1|00:00:00|1||0|0:0|||test|node01|||2.batch|cpu=1,mem=0,node=1|batch"  # noqa
 
@@ -919,7 +967,7 @@ class TestProcessSpoolFile:
                 (0, sacct_duplicate_output, ""),
             ]
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -936,6 +984,74 @@ class TestProcessSpoolFile:
                 ["ended.tpl", "job-table.tpl", "tres.tpl", "signature.tpl"]
             )
 
+    def test_job_ended_ignore_tres(
+        self,
+        mock_get_file_contents,
+        mock_slurmmail_cli_delete_spool_file,
+        mock_slurmmail_cli_process_spool_file_options,
+        mock_slurmmail_cli_run_command,
+        mock_smtp_sendmail,
+    ):
+        # ignore billing TRES
+        mock_slurmmail_cli_process_spool_file_options.ignore_tres_keys = ["billing"]
+
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
+                "job_id": 2,
+                "email": "root",
+                "state": "Ended",
+                "array_summary": false
+                }
+            """)
+            spool_file.flush()
+
+            sacct_output = "2|root|root|all|myaccount|1674340451|1674340571|COMPLETED|500M||1|1|00:00.010|1|/root|00:02:00|0:0|||test|node01|01:00:00|60|2|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
+            sacct_output += "2.batch||||myaccount|1674340451|1674340571|COMPLETED||4880K|1|1|00:00.010|1||00:02:00|0:0|||test|node01|||2.batch|cpu=1,mem=0,node=1|batch"  # noqa
+            scontrol_output = (
+                "JobId=2 JobName=test.jcf UserId=root(0) GroupId=root(0) MCS_label=N/A"
+                " Priority=4294901758 Nice=0 Account=root QOS=normal JobState=COMPLETED"
+                " Reason=None Dependency=(null) Requeue=1 Restarts=0 BatchFlag=1"
+                " Reboot=0 ExitCode=0:0 RunTime=00:02:00 TimeLimit=01:00:00 TimeMin=N/A"
+                " SubmitTime=2023-01-21T22:34:11 EligibleTime=2023-01-21T22:34:11"
+                " AccrueTime=2023-01-21T22:34:11 StartTime=2023-01-21T22:34:11"
+                " EndTime=2023-01-21T22:36:11 Deadline=N/A SuspendTime=None"
+                " SecsPreSuspend=0 LastSchedEval=2023-01-21T22:34:11 Scheduler=Main"
+                " Partition=all AllocNode:Sid=ac2c384f02af:204 ReqNodeList=(null)"
+                " ExcNodeList=(null) NodeList=node01 BatchHost=node01 NumNodes=1"
+                " NumCPUs=1 NumTasks=1 CPUs/Task=1 ReqB:S:C:T=0:0:*:*"
+                " TRES=cpu=1,node=1,billing=1 Socks/Node=* NtasksPerN:B:S:C=0:0:*:*"
+                " CoreSpec=* MinCPUsNode=1 MinMemoryNode=0 MinTmpDiskNode=0"
+                " Features=(null) DelayBoot=00:00:00 OverSubscribe=OK Contiguous=0"
+                " Licenses=(null) Network=(null) Command=/root/test.jcf WorkDir=/root"
+                " StdErr=/root/slurm-2.out StdIn=/dev/null StdOut=/root/slurm-2.out"
+                " Power= MailUser=root"
+                " MailType=INVALID_DEPEND,BEGIN,END,FAIL,REQUEUE,STAGE_OUT"
+            )
+            mock_slurmmail_cli_run_command.side_effect = [
+                (0, sacct_output, ""),
+                (0, scontrol_output, ""),
+            ]
+
+            slurmmail.cli.__dict__["__process_spool_file"](
+                pathlib.Path(spool_file.name),
+                smtplib.SMTP(),
+                mock_slurmmail_cli_process_spool_file_options,
+            )
+            assert mock_slurmmail_cli_run_command.call_count == 2
+            mock_slurmmail_cli_delete_spool_file.assert_called_once()
+            mock_smtp_sendmail.assert_called_once()
+            assert (
+                mock_smtp_sendmail.call_args[0][0]
+                == mock_slurmmail_cli_process_spool_file_options.email_from_address
+            )
+            assert mock_smtp_sendmail.call_args[0][1] == ["root"]
+            # checking "billing" TRES key is not in e-mail content
+            assert "billing" not in mock_smtp_sendmail.call_args[0][2]
+            check_templates_used(
+                mock_get_file_contents,
+                ["ended.tpl", "job-table.tpl", "tres.tpl", "signature.tpl"]
+            )
+
     def test_interactive_job_ended(
         self,
         mock_get_file_contents,
@@ -944,17 +1060,15 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_run_command,
         mock_smtp_sendmail,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 2,
                 "email": "root",
                 "state": "Ended",
                 "array_summary": false
                 }
-                """,
-        ):
+            """)
+            spool_file.flush()
             sacct_output = "2|root|root|all|myaccount|1674340451|1674340571|COMPLETED|500M||1|1|00:00.010|1|/root|00:02:00|0:0|||test|node01|01:00:00|60|2|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
             sacct_output += "2.batch||||myaccount|1674340451|1674340571|COMPLETED||4880K|1|1|00:00.010|1||00:02:00|0:0|||test|node01|||2.batch|cpu=1,mem=0,node=1|batch"  # noqa
             scontrol_output = (
@@ -981,7 +1095,7 @@ class TestProcessSpoolFile:
                 (0, scontrol_output, ""),
             ]
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -1006,17 +1120,16 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_run_command,
         mock_smtp_sendmail,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 2,
                 "email": "root",
                 "state": "Ended",
                 "array_summary": false
                 }
-                """,
-        ):
+            """)
+            spool_file.flush()
+
             sacct_output = "2|root|root|all|myaccount|1674340451|1674340571|COMPLETED|500n||1|1|00:00.010|1|/root|00:02:00|0:0|||test|node01|01:00:00|60|2|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
             sacct_output += "2.batch||||myaccount|1674340451|1674340571|COMPLETED||500n|1|1|00:00.010|1||00:02:00|0:0|||test|node01|||2.batch|cpu=1,mem=0,node=1|batch"  # noqa
             scontrol_output = (
@@ -1044,7 +1157,7 @@ class TestProcessSpoolFile:
                 (0, scontrol_output, ""),
             ]
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -1069,17 +1182,16 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_run_command,
         mock_smtp_sendmail,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 2,
                 "email": "root",
                 "state": "Ended",
                 "array_summary": false
                 }
-                """,
-        ):
+            """)
+            spool_file.flush()
+
             sacct_output = "2|root|root|all|myaccount|1674340451|1674340571|COMPLETED|500c||1|1|00:00.010|1|/root|00:02:00|0:0|||test|node01|01:00:00|60|2|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
             sacct_output += "2.batch||||myaccount|1674340451|1674340571|COMPLETED||500c|1|1|00:00.010|1||00:02:00|0:0|||test|node01|||2.batch|cpu=1,mem=0,node=1|batch"  # noqa
             scontrol_output = (
@@ -1107,7 +1219,7 @@ class TestProcessSpoolFile:
                 (0, scontrol_output, ""),
             ]
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -1136,17 +1248,16 @@ class TestProcessSpoolFile:
         mock_smtp_sendmail,
         mock_slurmmail_cli_tail_file,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 2,
                 "email": "root",
                 "state": "Ended",
                 "array_summary": false
                 }
-                """,
-        ):
+            """)
+            spool_file.flush()
+
             mock_slurmmail_cli_check_job_output_file_path.return_value = True
             mock_slurmmail_cli_process_spool_file_options.tail_lines = 10
             mock_slurmmail_cli_process_spool_file_options.tail_exe = pathlib.Path(
@@ -1179,7 +1290,7 @@ class TestProcessSpoolFile:
                 (0, scontrol_output, ""),
             ]
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -1208,17 +1319,16 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_run_scontrol,
         mock_smtp_sendmail,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 7,
                 "email": "root",
                 "state": "Began",
                 "array_summary": true
                 }
-                """,
-        ):
+            """)
+            spool_file.flush()
+
             mock_slurmmail_cli_run_scontrol.return_value = None
 
             sacct_output = "7_0|root|root|all|myaccount|1675460419|Unknown|RUNNING|500M||1|0|00:00:00|1|/root|00:00:43|0:0|||test|node01|00:05:00|5|8|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
@@ -1229,7 +1339,7 @@ class TestProcessSpoolFile:
             )
             mock_slurmmail_cli_run_command.side_effect = [(0, sacct_output, "")]
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -1254,17 +1364,16 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_run_command,
         mock_smtp_sendmail,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 7,
                 "email": "root",
                 "state": "Ended",
                 "array_summary": true
                 }
-                """,
-        ):
+            """)
+            spool_file.flush()
+
             sacct_output = "7_0|root|root|all|myaccount|1675460419|1675460599|COMPLETED|500M||1|1|00:00.010|1|/root|00:03:00|0:0|||test|node01|00:05:00|5|8|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
             sacct_output += "7_0.batch||||myaccount|1675460419|1675460599|COMPLETED||4832K|1|00:00.010|1||00:03:00|0:0|||test|node01|||8.batch|cpu=1,mem=0,node=1|batch\n"  # noqa
             sacct_output += "7_1|root|root|all|myaccount|1675460599|1675460779|COMPLETED|500M||1|1|00:00.010|1|/root|00:03:00|0:0|||test|node01|00:05:00|5|7|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
@@ -1329,14 +1438,13 @@ class TestProcessSpoolFile:
             mock_slurmmail_cli_run_command.side_effect = [
                 (0, sacct_output, ""),
                 (0, scontrol_output_1, ""),
-                (0, scontrol_output_2, ""),
             ]
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
-            assert mock_slurmmail_cli_run_command.call_count == 3
+            assert mock_slurmmail_cli_run_command.call_count == 2
             mock_slurmmail_cli_delete_spool_file.assert_called_once()
             mock_smtp_sendmail.assert_called_once()
             assert (
@@ -1357,17 +1465,16 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_run_command,
         mock_smtp_sendmail,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 7,
                 "email": "root",
                 "state": "Ended",
                 "array_summary": false
                 }
-                """,
-        ):
+            """)
+            spool_file.flush()
+
             sacct_output = "7_0|root|root|all|myaccount|1675460419|1675460599|COMPLETED|500M||1|1|00:00.010|1|/root|00:03:00|0:0|||test|node01|00:05:00|5|8|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
             sacct_output += "7_0.batch||||myaccount|1675460419|1675460599|COMPLETED||4832K|1|00:00.010|1||00:03:00|0:0|||test|node01|||8.batch|cpu=1,mem=0,node=1|batch\n"  # noqa
             sacct_output += "7_1|root|root|all|myaccount|1675460599|1675460779|COMPLETED|500M||1|1|00:00.010|1|/root|00:03:00|0:0|||test|node01|00:05:00|5|7|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
@@ -1396,7 +1503,7 @@ class TestProcessSpoolFile:
                 (0, scontrol_output, ""),
             ]
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -1424,17 +1531,16 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_run_command,
         mock_smtp_sendmail,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 7,
                 "email": "root",
                 "state": "Ended",
                 "array_summary": false
                 }
-                """,
-        ):
+            """)
+            spool_file.flush()
+
             mock_slurmmail_cli_process_spool_file_options.array_max_notifications = 1
 
             sacct_output = "7_0|root|root|all|myaccount|1675460419|1675460599|COMPLETED|500M||1|1|00:00.010|1|/root|00:03:00|0:0|||test|node01|00:05:00|5|8|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
@@ -1465,7 +1571,7 @@ class TestProcessSpoolFile:
                 (0, scontrol_output, ""),
             ]
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -1497,17 +1603,16 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_run_command,
         mock_smtp_sendmail,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 2,
                 "email": "root",
                 "state": "Ended",
                 "array_summary": false
                 }
-                """,
-        ):
+            """)
+            spool_file.flush()
+
             sacct_output = "2|root|root|all|myaccount|1674340451|1674340571|COMPLETED|500M||1|1|00:00.010|1|/root|00:02:00|0:0|||test|node01|01:00:00|60|2|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
             sacct_output += "2.batch||||myaccount|1674340451|1674340571|COMPLETED||4880K|1|1|00:00.010|1||00:02:00|0:0|||test|node01|||2.batch|cpu=1,mem=0,node=1|batch"  # noqa
             mock_slurmmail_cli_run_command.side_effect = [
@@ -1515,7 +1620,7 @@ class TestProcessSpoolFile:
                 (1, "error", "error"),
             ]
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -1543,17 +1648,16 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_run_command,
         mock_smtp_sendmail,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 2,
                 "email": "root",
                 "state": "Ended",
                 "array_summary": false
                 }
-                """,
-        ):
+            """)
+            spool_file.flush()
+
             sacct_output = "2|root|root|all|myaccount|1674340451|1674340571|COMPLETED|500M||1|1|00:00.010|1|/root|00:02:00|0:0|||test|node01|UNLIMITED||2|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
             sacct_output += "2.batch||||myaccount|1674340451|1674340571|COMPLETED||4880K|1|1|00:00.010|1||00:02:00|0:0|||test|node01|||2.batch|cpu=1,mem=0,node=1|batch"  # noqa
             scontrol_output = (
@@ -1581,7 +1685,7 @@ class TestProcessSpoolFile:
                 (0, scontrol_output, ""),
             ]
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -1607,17 +1711,16 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_run_command,
         mock_smtp_sendmail,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 2,
                 "email": "root",
                 "state": "Ended",
                 "array_summary": false
                 }
-                """,
-        ):
+            """)
+            spool_file.flush()
+
             sacct_output = "2|root|root|all|myaccount|1674340451|1674340571|COMPLETED|500M||1|1|00:00.010|1|/root|00:02:00|0:0|||test|node01|01:00:00|bad_wc|2|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
             sacct_output += "2.batch||||myaccount|1674340451|1674340571|COMPLETED||4880K|1|1|00:00.010|1||00:02:00|0:0|||test|node01|||2.batch|cpu=1,mem=0,node=1|batch"  # noqa
             scontrol_output = (
@@ -1645,7 +1748,7 @@ class TestProcessSpoolFile:
                 (0, scontrol_output, ""),
             ]
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -1674,17 +1777,16 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_run_command,
         mock_smtp_sendmail,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 2,
                 "email": "root",
                 "state": "Ended",
                 "array_summary": false
                 }
-                """,
-        ):
+            """)
+            spool_file.flush()
+
             sacct_output = "2|root|root|all|myaccount|1674340451|bad_ts|COMPLETED|500M||1|1|00:00.010|1|/root|00:02:00|0:0|||test|node01|01:00:00|60|2|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
             sacct_output += "2.batch||||myaccount|1674340451|bad_ts|COMPLETED||4880K|1|1|00:00.010|1||00:02:00|0:0|||test|node01|||2.batch|cpu=1,mem=0,node=1|batch"  # noqa
             scontrol_output = (
@@ -1712,7 +1814,7 @@ class TestProcessSpoolFile:
                 (0, scontrol_output, ""),
             ]
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -1743,17 +1845,16 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_run_command,
         mock_smtp_sendmail,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 3,
                 "email": "root",
                 "state": "Failed",
                 "array_summary": false
                 }
-                """,
-        ):
+            """)
+            spool_file.flush()
+
             sacct_output = "3|root|root|all|myaccount|1674340908|1674340980|TIMEOUT|500M||1|1|00:00.009|1|/root|00:01:12|0:0|||test|node01|00:01:00|1|3|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
             sacct_output += "3.batch||||myaccount|1674340908|1674340980|CANCELLED||4876K|1|1|00:00.009|1||00:01:12|0:15|||test|node01|||3.batch|cpu=1,mem=0,node=1|batch"  # noqa
             scontrol_output = (
@@ -1781,7 +1882,7 @@ class TestProcessSpoolFile:
                 (0, scontrol_output, ""),
             ]
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -1807,24 +1908,23 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_run_scontrol,
         mock_smtp_sendmail,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 3,
                 "email": "root",
                 "state": "Time reached 50%",
                 "array_summary": false
                 }
-                """,
-        ):
+            """)
+            spool_file.flush()
+
             mock_slurmmail_cli_run_scontrol.return_value = None
 
             sacct_output = "3|root|root|all|myaccount|1674770321|Unknown|RUNNING|500M||1|0|00:00:00|1|/root|00:02:22|0:0|||test|node01|00:04:00|4|3|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
             sacct_output += "3.batch||||myaccount|1674770321|Unknown|RUNNING|||1|0|00:00:00|1||00:02:22|0:0|||test|node01|||3.batch|cpu=1,mem=0,node=1|batch"  # noqa
             mock_slurmmail_cli_run_command.side_effect = [(0, sacct_output, "")]
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
@@ -1850,24 +1950,23 @@ class TestProcessSpoolFile:
         mock_slurmmail_cli_run_scontrol,
         mock_smtp_sendmail,
     ):
-        with patch(
-            "pathlib.Path.open",
-            new_callable=mock_open,
-            read_data="""{
+        with tempfile.NamedTemporaryFile(mode='w') as spool_file:
+            spool_file.write("""{
                 "job_id": 3,
                 "email": "root",
                 "state": "Invalid dependency",
                 "array_summary": false
                 }
-                """,
-        ):
+            """)
+            spool_file.flush()
+
             mock_slurmmail_cli_run_scontrol.return_value = None
 
             sacct_output = "3|root|root|all|myaccount|1674770321|Unknown|PENDING|500M||1|0|00:00:00|1|/root|00:00:00|0:0|||test|node01|00:00:00|4|3|billing=1,cpu=1,node=1|test.jcf\n"  # noqa
             sacct_output += "3.batch||||myaccount|1674770321|Unknown|PENDING|||1|0|00:00:00|1||00:00:00|0:0|||test|node01|||3.batch|cpu=1,mem=0,node=1|batch"  # noqa
             mock_slurmmail_cli_run_command.side_effect = [(0, sacct_output, "")]
             slurmmail.cli.__dict__["__process_spool_file"](
-                pathlib.Path("/tmp/foo"),
+                pathlib.Path(spool_file.name),
                 smtplib.SMTP(),
                 mock_slurmmail_cli_process_spool_file_options,
             )
