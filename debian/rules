@@ -2,6 +2,8 @@
 
 #export DH_VERBOSE = 1
 export PYBUILD_NAME = slurmmail
+# Disable build-time tests — they're run via autopkgtest instead
+export PYBUILD_DISABLE = test
 
 %:
 	dh $@ --with python3 --buildsystem=pybuild
