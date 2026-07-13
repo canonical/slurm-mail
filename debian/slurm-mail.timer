@@ -1,0 +1,11 @@
+[Unit]
+Description=Slurm-Mail: run send-mail every minute
+Documentation=https://github.com/neilmunday/slurm-mail
+
+[Timer]
+OnCalendar=*:0
+Persistent=true
+Unit=slurm-mail.service
+
+[Install]
+WantedBy=timers.target

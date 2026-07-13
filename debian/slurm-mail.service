@@ -1,0 +1,8 @@
+[Unit]
+Description=Slurm-Mail: send pending Slurm e-mails to users
+Documentation=https://github.com/neilmunday/slurm-mail
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/slurm-send-mail
