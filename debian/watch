@@ -1,0 +1,9 @@
+version=4
+
+# Track upstream release tags on GitHub.
+# The filenamemangle rule converts the tag's tarball name
+# (e.g. v4.31.tar.gz) to the Debian orig tarball name
+# (slurm-mail_4.31.orig.tar.gz).
+opts=filenamemangle=s/.+\/v?(\d\S+)\.tar\.gz/slurm-mail-$1\.tar\.gz/ \
+  https://github.com/neilmunday/slurm-mail/tags \
+  .*/v?(\d\S+)\.tar\.gz
