@@ -1,0 +1,27 @@
+# build-tools/slurm-mail.spec.tpl should be GPL-3+ (the License: field in the
+# spec file is RPM metadata, not the file's copyright header)
+! Files:"build-tools/slurm-mail.spec.tpl" License short_name=GPL-3+
+
+# unify e-mail format
+! Files:~/.*/ Copyright=~"s/\((.+@.+)\)/<$1>/g"
+
+# Delete redundant entries that are identical to Files: *
+! Files:-"build-tools/*"
+! Files:-"build-tools/AmazonLinux_2/Dockerfile"
+! Files:-"build-tools/AmazonLinux_2023/Dockerfile"
+! Files:-"build-tools/OpenSUSE_15/Dockerfile"
+! Files:-"build-tools/RedHat_10/Dockerfile"
+! Files:-"build-tools/RedHat_7/*"
+! Files:-"build-tools/RedHat_7/build.sh"
+! Files:-"build-tools/RedHat_8/Dockerfile"
+! Files:-"build-tools/RedHat_9/Dockerfile"
+! Files:-"build-tools/Ubuntu_20.04/Dockerfile"
+! Files:-"build-tools/Ubuntu_22.04/Dockerfile"
+! Files:-"build-tools/Ubuntu_24.04/Dockerfile"
+! Files:-"build-tools/debian/*"
+! Files:-"build-tools/slurm-mail.spec.tpl"
+! Files:-"setup.py"
+! Files:-"src/*"
+! Files:-"tests/integration/demo.sh\ntests/integration/mail-server.py\ntests/integration/run-tests.py\ntests/integration/run.sh"
+! Files:-"tests/integration/docker-slurm/build-all.sh\ntests/integration/docker-slurm/build-for-os.sh\ntests/integration/docker-slurm/image-purge.sh\ntests/integration/docker-slurm/new-version.py"
+! Files:-"tests/unit/test_cli.py\ntests/unit/test_common.py\ntests/unit/test_slurm.py"
