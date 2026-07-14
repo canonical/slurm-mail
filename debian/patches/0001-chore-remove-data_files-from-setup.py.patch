@@ -1,0 +1,61 @@
+From: =?utf-8?q?Jos=C3=A9_Juli=C3=A1n_Espina?= <julian.espina@canonical.com>
+Date: Mon, 13 Jul 2026 19:01:37 -0600
+Subject: chore: remove data_files from setup.py
+
+---
+ setup.py | 42 ------------------------------------------
+ 1 file changed, 42 deletions(-)
+
+diff --git a/setup.py b/setup.py
+index fbb6d53..e1e3c3d 100644
+--- a/setup.py
++++ b/setup.py
+@@ -42,48 +42,6 @@ from slurmmail import (  # pylint: disable=wrong-import-position # noqa
+ 
+ setuptools.setup(
+     author='Neil Munday',
+-    data_files=[
+-        ('/etc/slurm-mail', [
+-            'etc/slurm-mail/slurm-mail.conf',
+-            'etc/slurm-mail/style.css'
+-        ]),
+-        ('/etc/slurm-mail/templates/html', [
+-            'etc/slurm-mail/templates/html/ended-array-summary.tpl',
+-            'etc/slurm-mail/templates/html/ended-array.tpl',
+-            'etc/slurm-mail/templates/html/ended.tpl',
+-            'etc/slurm-mail/templates/html/ended-hetjob.tpl',
+-            'etc/slurm-mail/templates/html/invalid-dependency.tpl',
+-            'etc/slurm-mail/templates/html/job-output.tpl',
+-            'etc/slurm-mail/templates/html/job-table.tpl',
+-            'etc/slurm-mail/templates/html/never-ran.tpl',
+-            'etc/slurm-mail/templates/html/signature.tpl',
+-            'etc/slurm-mail/templates/html/staged-out.tpl',
+-            'etc/slurm-mail/templates/html/started-array-summary.tpl',
+-            'etc/slurm-mail/templates/html/started-array.tpl',
+-            'etc/slurm-mail/templates/html/started.tpl',
+-            'etc/slurm-mail/templates/html/started-hetjob.tpl',
+-            'etc/slurm-mail/templates/html/time.tpl',
+-            'etc/slurm-mail/templates/html/tres.tpl'
+-        ]),
+-        ('/etc/slurm-mail/templates/text', [
+-            'etc/slurm-mail/templates/text/ended-array-summary.tpl',
+-            'etc/slurm-mail/templates/text/ended-array.tpl',
+-            'etc/slurm-mail/templates/text/ended.tpl',
+-            'etc/slurm-mail/templates/text/ended-hetjob.tpl',
+-            'etc/slurm-mail/templates/text/invalid-dependency.tpl',
+-            'etc/slurm-mail/templates/text/job-output.tpl',
+-            'etc/slurm-mail/templates/text/job-table.tpl',
+-            'etc/slurm-mail/templates/text/never-ran.tpl',
+-            'etc/slurm-mail/templates/text/signature.tpl',
+-            'etc/slurm-mail/templates/text/staged-out.tpl',
+-            'etc/slurm-mail/templates/text/started-array-summary.tpl',
+-            'etc/slurm-mail/templates/text/started-array.tpl',
+-            'etc/slurm-mail/templates/text/started.tpl',
+-            'etc/slurm-mail/templates/text/started-hetjob.tpl',
+-            'etc/slurm-mail/templates/text/time.tpl',
+-            'etc/slurm-mail/templates/text/tres.tpl'
+-        ])
+-    ],
+     description=DESCRIPTION,
+     entry_points={
+         'console_scripts': [
