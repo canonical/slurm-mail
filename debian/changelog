@@ -1,3 +1,19 @@
+slurm-mail (4.34-0ubuntu1~ppa1~resolute1) resolute; urgency=medium
+
+  [ José Julián Espina ]
+  * New upstream release
+  * feat: add compatibility with gbp for debian packaging
+  * chore: address lintian errors in debian directory
+    - migrate to pybuild-plugin-pyproject
+    - depend on slurm-wlm-basic-plugins
+    - fix missing-systemd-timer-for-cron-script lint
+    - install slurm-mail config files via debian/slurm-mail.install
+  * chore: remove data_files from setup.py
+  * feat: add autopkgtest for unit tests
+  * chore: fix copyright file and scaffold automatic copyright maintenance
+
+ -- José Julián Espina Del Ángel <julian.espina@canonical.com>  Tue, 14 Jul 2026 18:27:27 -0600
+
 slurm-mail (4.29ub24-ubuntu1ppa1) noble; urgency=low
 
   [ Dominic Sloan-Murphy ]
